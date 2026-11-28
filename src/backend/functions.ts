@@ -164,8 +164,10 @@ export const cacheBookDetails = mutation({
 });
 
 async function searchGoogleBooks(query: string, apiKey?: string) {
+  const isbn = query.replace(/[\s-]/g, "").toUpperCase();
+  const isIsbn = /^(?:[0-9]{9}[0-9X]|97[89][0-9]{10})$/.test(isbn);
   const params = new URLSearchParams({
-    q: query,
+    q: isIsbn ? `isbn:${isbn}` : query,
     printType: "books",
     maxResults: "20",
   });
