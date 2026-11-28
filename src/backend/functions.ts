@@ -169,6 +169,7 @@ async function searchGoogleBooks(query: string, apiKey?: string) {
   const params = new URLSearchParams({
     q: isIsbn ? `isbn:${isbn}` : query,
     printType: "books",
+    orderBy: "relevance",
     maxResults: "20",
   });
   if (apiKey) params.set("key", apiKey);
@@ -221,17 +222,20 @@ export const searchBooks = action({
     const trimmed = searchQuery.trim();
     if (!trimmed) return [];
     const exactAuthor = strictAuthor?.trim();
-    const searches = await Promise.allSettled([
-      fetchLiteralBooks(ctx.env.LITERAL_TOKEN, trimmed),
-      searchGoogleBooks(trimmed, ctx.env.GOOGLE_BOOKS_API_KEY),
-    ]);
-    const results = searches
-      .flatMap((search) => search.status === "fulfilled" ? search.value : [])
-      .filter((book) => !exactAuthor || book.authors.includes(exactAuthor));
-    if (!results.length && searches.some((search) => search.status === "rejected")) {
+    const matchesAuthor = (book: BookMetadata) =>
+      !exactAuthor || book.authors.includes(exactAuthor);
+    const google = await searchGoogleBooks(trimmed, ctx.env.GOOGLE_BOOKS_API_KEY)
+      .then((books) => books.filter(matchesAuthor), () => undefined);
+    if (google?.length) return google;
+
+    const literal = await fetchLiteralBooks(ctx.env.LITERAL_TOKEN, trimmed)
+      .then((books) => books.filter(matchesAuthor), () => undefined);
+    if (literal?.length) return literal;
+
+    if (!google || !literal) {
       throw new Error("Book search is temporarily incomplete. Please try again.");
     }
-    return results;
+    return [];
   },
 });
 

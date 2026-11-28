@@ -29,9 +29,10 @@ identity fields while preserving each member's existing `handle`. See
 `searchBooks` (`src/backend/functions.ts`) is a server-side action that
 calls literal.club's GraphQL API (`searchBookV2`) with a bearer token
 from the required `LITERAL_TOKEN` env var (`scope: "server"`, never
-exposed to the iframe). It also searches Google Books in parallel, using
-the optional server-side `GOOGLE_BOOKS_API_KEY` for authenticated requests
-and project quota. Literal results appear first, followed by Google Books results.
+exposed to the iframe) when Google Books is unavailable or has no matching
+results. Google Books is searched first and returns results in relevance order,
+using the optional server-side `GOOGLE_BOOKS_API_KEY` for authenticated requests
+and project quota.
 Google Books volume IDs are prefixed with `google-books:` in the existing
 `literalId` field. Search results are ephemeral; a book is only
 cached into the `books` table when a member opens its detail page, via

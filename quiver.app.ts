@@ -106,7 +106,7 @@ const manifest: AppManifest = {
   actions: {
     searchBooks: {
       summary:
-        "Search Literal and Google Books by title, author, or ISBN, with optional exact author matching.",
+        "Search books by relevance in Google Books, with Literal as a fallback.",
     },
     createExtensionCredential: {
       summary: "Create a new browser extension token, replacing the previous token.",
