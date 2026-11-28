@@ -1,4 +1,5 @@
 import { api, query, mutation, action, v } from "@quiver/server";
+import { GOOGLE_BOOKS_PREFIX, googleBooksUrl } from "../bookSources";
 
 const LITERAL_ENDPOINT = "https://literal.club/graphql/";
 const EXTENSION_TOKEN_PREFIX = "bookie_";
@@ -162,6 +163,53 @@ export const cacheBookDetails = mutation({
   handler: async (ctx, { book }) => upsertBook(ctx, book),
 });
 
+async function searchGoogleBooks(query: string, apiKey?: string) {
+  const params = new URLSearchParams({
+    q: query,
+    printType: "books",
+    maxResults: "20",
+  });
+  if (apiKey) params.set("key", apiKey);
+  const response = await fetch(`https://www.googleapis.com/books/v1/volumes?${params}`);
+  if (!response.ok) throw new Error(`Google Books search failed: ${response.status}`);
+
+  const { items = [] } = await response.json() as {
+    items?: Array<{
+      id: string;
+      volumeInfo?: {
+        title?: string;
+        subtitle?: string;
+        authors?: string[];
+        imageLinks?: { thumbnail?: string; smallThumbnail?: string };
+        industryIdentifiers?: Array<{ type: string; identifier: string }>;
+        pageCount?: number;
+        publishedDate?: string;
+        publisher?: string;
+        description?: string;
+      };
+    }>;
+  };
+
+  return items.flatMap(({ id, volumeInfo: book }) => {
+    if (!id || !book?.title) return [];
+    const cover = book.imageLinks?.thumbnail ?? book.imageLinks?.smallThumbnail;
+    return [{
+      // Keep native Literal IDs compatible with existing cached books.
+      literalId: `${GOOGLE_BOOKS_PREFIX}${id}`,
+      title: book.title,
+      subtitle: book.subtitle,
+      authors: book.authors ?? [],
+      coverUrl: cover?.replace(/^http:/, "https:"),
+      isbn10: book.industryIdentifiers?.find(({ type }) => type === "ISBN_10")?.identifier,
+      isbn13: book.industryIdentifiers?.find(({ type }) => type === "ISBN_13")?.identifier,
+      pageCount: book.pageCount,
+      publishedDate: book.publishedDate,
+      publisher: book.publisher,
+      description: book.description,
+    }];
+  });
+}
+
 export const searchBooks = action({
   args: {
     query: v.string(),
@@ -171,14 +219,17 @@ export const searchBooks = action({
     const trimmed = searchQuery.trim();
     if (!trimmed) return [];
     const exactAuthor = strictAuthor?.trim();
-    const results = await fetchLiteralBooks(ctx.env.LITERAL_TOKEN, trimmed);
-
-    return results
-      .filter(
-        (r) =>
-          !exactAuthor || r.authors.some((author) => author === exactAuthor),
-      )
-      .map((r) => r);
+    const searches = await Promise.allSettled([
+      fetchLiteralBooks(ctx.env.LITERAL_TOKEN, trimmed),
+      searchGoogleBooks(trimmed, ctx.env.GOOGLE_BOOKS_API_KEY),
+    ]);
+    const results = searches
+      .flatMap((search) => search.status === "fulfilled" ? search.value : [])
+      .filter((book) => !exactAuthor || book.authors.includes(exactAuthor));
+    if (!results.length && searches.some((search) => search.status === "rejected")) {
+      throw new Error("Book search is temporarily incomplete. Please try again.");
+    }
+    return results;
   },
 });
 
@@ -515,6 +566,7 @@ async function addBookToShelf(
   if (announceToChannel && status === "want" && existing?.status !== "want") {
     const cachedBook = await ctx.db.get(bookId);
     await announceWantToRead(ctx, caller, bookId, {
+      literalId: book.literalId,
       title: book.title,
       coverUrl: book.coverUrl || cachedBook?.coverUrl,
     });
@@ -525,7 +577,7 @@ async function addBookToShelf(
 async function bookChatDetails(
   ctx: { db: any },
   bookId: string,
-  book: { title: string; coverUrl?: string },
+  book: { literalId: string; title: string; coverUrl?: string },
 ) {
   const settings = await ctx.db.query("settings").first();
   const titleText = settings?.panelBase
@@ -534,18 +586,19 @@ async function bookChatDetails(
   const cover = book.coverUrl
     ? { attachments: [{ type: "image" as const, src: book.coverUrl, alt: book.title }] }
     : {};
-  return { titleText, cover };
+  const url = googleBooksUrl(book.literalId);
+  return { titleText, cover, source: url ? `\n\n[Google Books](${url})` : "" };
 }
 
 async function announceWantToRead(
   ctx: { db: any; platform: any },
   caller: string,
   bookId: string,
-  book: { title: string; coverUrl?: string },
+  book: { literalId: string; title: string; coverUrl?: string },
 ) {
-  const { titleText, cover } = await bookChatDetails(ctx, bookId, book);
+  const { titleText, cover, source } = await bookChatDetails(ctx, bookId, book);
   await ctx.platform.chat.send({
-    body: `📚 @${caller} added ${titleText} to their to-be-read list.`,
+    body: `📚 @${caller} added ${titleText} to their to-be-read list.${source}`,
     ...cover,
   });
 }
@@ -804,7 +857,7 @@ export const shareFinishedToChat = mutation({
 
     const authors = book.authors.length > 0 ? ` by ${book.authors.join(", ")}` : "";
 
-    const { titleText, cover } = await bookChatDetails(ctx, bookId, book);
+    const { titleText, cover, source } = await bookChatDetails(ctx, bookId, book);
 
     let bodyText = `📚 @${caller} finished ${titleText}${authors}`;
 
@@ -823,7 +876,7 @@ export const shareFinishedToChat = mutation({
     }
 
     await ctx.platform.chat.send({
-      body: bodyText,
+      body: bodyText + source,
       ...cover,
     });
   },

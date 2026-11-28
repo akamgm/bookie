@@ -1,3 +1,4 @@
+import { googleBooksUrl } from "../bookSources";
 import { api } from "@quiver/server";
 import type { ActionContext, CommandResult } from "@quiver/server";
 
@@ -28,10 +29,12 @@ export default async function book(
   const titleText = panelBase
     ? `[${top.title}](${panelBase}/book/${bookId})`
     : `**${top.title}**`;
+  const source = googleBooksUrl(top.literalId);
   const lines = [
     `📖 ${titleText}${top.subtitle ? ` — ${top.subtitle}` : ""}`,
     authors ? `by ${authors}` : undefined,
     top.publishedDate ? `Published ${top.publishedDate.slice(0, 4)}` : undefined,
+    source ? `[Google Books](${source})` : undefined,
     "Open Bookie to add this to a shelf.",
   ].filter(Boolean);
 

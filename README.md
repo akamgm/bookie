@@ -1,7 +1,7 @@
 # Bookie
 
 A social reading tracker that follows you across Quiver channels. Search books
-via literal.club, shelve them (Want to Read / Reading / Read / Haven't
+via Literal and Google Books, shelve them (Want to Read / Reading / Read / Haven't
 Finished), rate and review them, keep private notes, browse other members'
 public shelves, choose between detailed shelf cards and a cover grid, and open
 the same library wherever Bookie is installed.
@@ -24,12 +24,16 @@ Settings tab. The migrations in `src/migrations/` remove the old channel
 identity fields while preserving each member's existing `handle`. See
 `src/backend/schema.ts`.
 
-## literal.club integration
+## Book search
 
 `searchBooks` (`src/backend/functions.ts`) is a server-side action that
 calls literal.club's GraphQL API (`searchBookV2`) with a bearer token
 from the required `LITERAL_TOKEN` env var (`scope: "server"`, never
-exposed to the iframe). Search results are ephemeral; a book is only
+exposed to the iframe). It also searches Google Books in parallel, using
+the optional server-side `GOOGLE_BOOKS_API_KEY` for authenticated requests
+and project quota. Literal results appear first, followed by Google Books results.
+Google Books volume IDs are prefixed with `google-books:` in the existing
+`literalId` field. Search results are ephemeral; a book is only
 cached into the `books` table when a member opens its detail page, via
 `cacheBookDetails`, or adds it directly to a shelf, via `addToShelf`.
 

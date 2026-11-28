@@ -1,7 +1,7 @@
 import { defineSchema, defineTable, v } from "@quiver/server";
 
 export default defineSchema({
-  // Cached book metadata from literal.club. Metadata is shared across the
+  // Cached book metadata from search providers. Metadata is shared across the
   // whole Quiver so every member-scoped library can reference the same book.
   books: defineTable({
     literalId: v.string(),

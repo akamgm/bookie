@@ -106,7 +106,7 @@ const manifest: AppManifest = {
   actions: {
     searchBooks: {
       summary:
-        "Search literal.club for books by title or author, optionally requiring an exact author match.",
+        "Search Literal and Google Books by title, author, or ISBN, with optional exact author matching.",
     },
     createExtensionCredential: {
       summary: "Create a new browser extension token, replacing the previous token.",
@@ -129,6 +129,7 @@ const manifest: AppManifest = {
       scope: "server",
       required: true,
     },
+    GOOGLE_BOOKS_API_KEY: { scope: "server", required: false },
   },
 };
 
