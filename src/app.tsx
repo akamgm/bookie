@@ -794,6 +794,28 @@ function StarPicker({
   );
 }
 
+function AnnounceToChannelCheckbox({
+  checked,
+  disabled,
+  onChange,
+}: {
+  checked: boolean;
+  disabled: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label style={{ ...styles.mutedText, display: "flex", alignItems: "center", gap: 6, marginTop: 6 }}>
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      Announce to channel
+    </label>
+  );
+}
+
 function ShelfControls({
   bookId,
   currentStatus,
@@ -809,11 +831,16 @@ function ShelfControls({
     currentStatus,
   );
   const [pendingStatus, setPendingStatus] = useState<Shelving["status"] | null>(null);
+  const [announceToChannel, setAnnounceToChannel] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setSelectedStatus(currentStatus);
   }, [currentStatus]);
+
+  useEffect(() => {
+    setAnnounceToChannel(true);
+  }, [bookId]);
 
   async function pick(status: Shelving["status"]) {
     if (pendingStatus) return;
@@ -828,7 +855,12 @@ function ShelfControls({
       if (nextStatus === undefined) {
         await removeFromShelf({ bookId });
       } else {
-        await updateStatus({ bookId, status: nextStatus });
+        await updateStatus({
+          bookId,
+          status: nextStatus,
+          ...(nextStatus === "want" && { announceToChannel }),
+        });
+        if (nextStatus === "want") setAnnounceToChannel(true);
       }
       onChanged?.();
     } catch (err) {
@@ -866,6 +898,13 @@ function ShelfControls({
           );
         })}
       </div>
+      {selectedStatus !== "want" && (
+        <AnnounceToChannelCheckbox
+          checked={announceToChannel}
+          disabled={pendingStatus !== null}
+          onChange={setAnnounceToChannel}
+        />
+      )}
       {error && <div style={styles.errorBox}>{error}</div>}
     </>
   );
@@ -889,6 +928,7 @@ function Discover({
   const addToShelf = useMutation("addToShelf");
   const removeFromShelf = useMutation("removeFromShelf");
   const [addedStatus, setAddedStatus] = useState<Record<string, Shelving["status"]>>({});
+  const [announceByBook, setAnnounceByBook] = useState<Record<string, boolean>>({});
   const [bookIds, setBookIds] = useState<Record<string, string>>({});
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
@@ -966,7 +1006,11 @@ function Discover({
         const bookId = (await addToShelf({
           book: result,
           status,
+          ...(status === "want" && { announceToChannel: announceByBook[result.literalId] ?? true }),
         })) as string;
+        if (status === "want") {
+          setAnnounceByBook((m) => ({ ...m, [result.literalId]: true }));
+        }
         setBookIds((m) => ({ ...m, [result.literalId]: bookId }));
         setAddedStatus((m) => ({ ...m, [result.literalId]: status }));
       }
@@ -1057,6 +1101,13 @@ function Discover({
                   );
                 })}
               </div>
+              {currentStatus !== "want" && (
+                <AnnounceToChannelCheckbox
+                  checked={announceByBook[r.literalId] ?? true}
+                  disabled={isPendingThisBook}
+                  onChange={(checked) => setAnnounceByBook((m) => ({ ...m, [r.literalId]: checked }))}
+                />
+              )}
               {error && <div style={styles.errorBox}>{error}</div>}
             </div>
           );

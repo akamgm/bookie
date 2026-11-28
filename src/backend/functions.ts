@@ -476,10 +476,11 @@ export const queueExtensionImport = mutation({
 });
 
 async function addBookToShelf(
-  ctx: { db: any },
+  ctx: { db: any; platform: any },
   caller: string,
   book: BookMetadata,
   status: "want" | "reading" | "read" | "unfinished",
+  announceToChannel?: boolean,
 ) {
   const bookId = await upsertBook(ctx, book);
 
@@ -511,12 +512,48 @@ async function addBookToShelf(
     await upsertPublicShelving(ctx, caller, shelving);
     await recordShelfTransition(ctx, bookId, undefined, status, now);
   }
+  if (announceToChannel && status === "want" && existing?.status !== "want") {
+    const cachedBook = await ctx.db.get(bookId);
+    await announceWantToRead(ctx, caller, bookId, {
+      title: book.title,
+      coverUrl: book.coverUrl || cachedBook?.coverUrl,
+    });
+  }
   return bookId;
+}
+
+async function bookChatDetails(
+  ctx: { db: any },
+  bookId: string,
+  book: { title: string; coverUrl?: string },
+) {
+  const settings = await ctx.db.query("settings").first();
+  const titleText = settings?.panelBase
+    ? `[${book.title}](${settings.panelBase}/book/${bookId})`
+    : `**${book.title}**`;
+  const cover = book.coverUrl
+    ? { attachments: [{ type: "image" as const, src: book.coverUrl, alt: book.title }] }
+    : {};
+  return { titleText, cover };
+}
+
+async function announceWantToRead(
+  ctx: { db: any; platform: any },
+  caller: string,
+  bookId: string,
+  book: { title: string; coverUrl?: string },
+) {
+  const { titleText, cover } = await bookChatDetails(ctx, bookId, book);
+  await ctx.platform.chat.send({
+    body: `📚 @${caller} added ${titleText} to their to-be-read list.`,
+    ...cover,
+  });
 }
 
 export const addToShelf = mutation({
   args: {
     caller: v.string(),
+    announceToChannel: v.optional(v.boolean()),
     book: v.object({
       literalId: v.string(),
       title: v.string(),
@@ -537,8 +574,8 @@ export const addToShelf = mutation({
       v.literal("unfinished"),
     ),
   },
-  handler: async (ctx, { caller, book, status }) => {
-    return await addBookToShelf(ctx, caller, book, status);
+  handler: async (ctx, { caller, book, status, announceToChannel }) => {
+    return await addBookToShelf(ctx, caller, book, status, announceToChannel);
   },
 });
 
@@ -567,6 +604,7 @@ export const claimExtensionImports = mutation({
 export const updateShelfStatus = mutation({
   args: {
     caller: v.string(),
+    announceToChannel: v.optional(v.boolean()),
     bookId: v.id("books"),
     status: v.optional(
       v.union(
@@ -578,13 +616,18 @@ export const updateShelfStatus = mutation({
     ),
     progressPercent: v.optional(v.number()),
   },
-  handler: async (ctx, { caller, bookId, status, progressPercent }) => {
+  handler: async (ctx, { caller, bookId, status, progressPercent, announceToChannel }) => {
     const existing = await ctx.db
       .query("shelvings")
       .withIndex("by_bookId", (q: any) => q.eq("bookId", bookId))
       .first();
 
     const now = Date.now();
+    if (announceToChannel && status === "want" && existing?.status !== "want") {
+      const book = await ctx.db.get(bookId);
+      if (!book) throw new Error("Book not found.");
+      await announceWantToRead(ctx, caller, bookId, book);
+    }
 
     // The book detail page is reachable straight from a cached search
     // result now, before the viewer has ever shelved it — so there may
@@ -761,11 +804,7 @@ export const shareFinishedToChat = mutation({
 
     const authors = book.authors.length > 0 ? ` by ${book.authors.join(", ")}` : "";
 
-    const settings = await ctx.db.query("settings").first();
-    const panelBase = settings?.panelBase || "";
-    const titleText = panelBase
-      ? `[${book.title}](${panelBase}/book/${bookId})`
-      : `**${book.title}**`;
+    const { titleText, cover } = await bookChatDetails(ctx, bookId, book);
 
     let bodyText = `📚 @${caller} finished ${titleText}${authors}`;
 
@@ -783,18 +822,9 @@ export const shareFinishedToChat = mutation({
       bodyText += `\n\n_${review.body.trim()}_`;
     }
 
-    const attachments = [];
-    if (book.coverUrl) {
-      attachments.push({
-        type: "image",
-        src: book.coverUrl,
-        alt: book.title,
-      });
-    }
-
     await ctx.platform.chat.send({
       body: bodyText,
-      ...(attachments.length > 0 ? { attachments } : {}),
+      ...cover,
     });
   },
 });
