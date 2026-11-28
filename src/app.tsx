@@ -1,4 +1,4 @@
-import { GOOGLE_BOOKS_PREFIX, googleBooksUrl } from "./bookSources";
+import { googleBooksUrl } from "./bookSources";
 import { useEffect, useMemo, useState } from "react";
 import {
   useAppContext,
@@ -911,14 +911,14 @@ function ShelfControls({
   );
 }
 
-function GoogleBooksCredit({ id }: { id?: string }) {
-  const url = id ? googleBooksUrl(id) : undefined;
+function PoweredByGoogle() {
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6 }}>
-      <img src="https://books.google.com/googlebooks/images/poweredby.png" alt="Powered by Google" />
-      {url && <a href={url} target="_blank" rel="noreferrer">View on Google Books</a>}
-    </div>
+    <img src="https://books.google.com/googlebooks/images/poweredby.png" alt="Powered by Google" />
   );
+}
+
+function GoogleBooksLink({ url }: { url: string }) {
+  return <a href={url} target="_blank" rel="noreferrer">View on Google Books</a>;
 }
 
 function Discover({
@@ -1049,7 +1049,7 @@ function Discover({
         </button>
       </form>
 
-      <GoogleBooksCredit />
+      <div style={{ marginTop: 6 }}><PoweredByGoogle /></div>
       {error && <div style={styles.errorBox}>{error}</div>}
 
       {results === null && !loading && (
@@ -1063,10 +1063,11 @@ function Discover({
       )}
 
       <div style={styles.list}>
-        {(results ?? []).map((r, index) => {
-          const isGoogleBook = r.literalId.startsWith(GOOGLE_BOOKS_PREFIX);
-          const previous = results?.[index - 1];
-          const startsGoogleResults = isGoogleBook && !previous?.literalId.startsWith(GOOGLE_BOOKS_PREFIX);
+        {results?.[0] && googleBooksUrl(results[0].literalId) && (
+          <div style={styles.mutedText}>Google Books search results</div>
+        )}
+        {(results ?? []).map((r) => {
+          const sourceUrl = googleBooksUrl(r.literalId);
           const currentStatus = addedStatus[r.literalId];
           const isPendingThisBook =
             (pendingKey?.startsWith(`${r.literalId}:`) ?? false) ||
@@ -1074,7 +1075,6 @@ function Discover({
           const error = addErrors[r.literalId];
           return (
             <div key={r.literalId} style={styles.card}>
-              {startsGoogleResults && <div style={styles.mutedText}>Google Books search results</div>}
               <button
                 type="button"
                 style={styles.bookResultButton}
@@ -1093,7 +1093,7 @@ function Discover({
                   <div style={styles.mutedText}>{r.authors.join(", ")}</div>
                 </div>
               </button>
-              {isGoogleBook && <GoogleBooksCredit id={r.literalId} />}
+              {sourceUrl && <GoogleBooksLink url={sourceUrl} />}
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
                 {SHELF_STATUSES.map((s) => {
                   const key = `${r.literalId}:${s}`;
@@ -1366,6 +1366,7 @@ function BookDetail({
     }
   }
 
+  const sourceUrl = googleBooksUrl(book.literalId);
   return (
     <div style={{ ...styles.panel, ...styles.detailPanel }}>
       <BackBar onBack={onBack} />
@@ -1402,7 +1403,12 @@ function BookDetail({
         </div>
       </div>
 
-      {googleBooksUrl(book.literalId) && <GoogleBooksCredit id={book.literalId} />}
+      {sourceUrl && (
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <PoweredByGoogle />
+          <GoogleBooksLink url={sourceUrl} />
+        </div>
+      )}
 
       {book.description && (
         <p style={styles.description}>{book.description}</p>
